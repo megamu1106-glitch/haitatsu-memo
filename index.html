@@ -52,6 +52,9 @@ label.f{display:grid;gap:4px;font-weight:600}
 .pin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--blue);border:3px solid #fff;box-shadow:0 1px 5px #0008}
 .pin.w{background:var(--warn);border-color:var(--ink)}
 .me{width:20px;height:20px;border-radius:50%;background:#e4002b;border:3px solid #fff;box-shadow:0 0 6px #000a}
+#here.on{background:var(--ink);color:#fff}
+.pin.e{border-style:dashed;border-color:var(--ink)}
+#blog div{padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
 .lb{font-weight:700;font-size:13px;padding:1px 6px}
 </style>
 </head>
@@ -62,7 +65,7 @@ label.f{display:grid;gap:4px;font-weight:600}
 <svg id="cross" viewBox="0 0 44 44" hidden><path d="M22 2v40M2 22h40" stroke="#fff" stroke-width="7"/><path d="M22 2v40M2 22h40" stroke="#e4002b" stroke-width="3"/></svg>
 <div id="side"><button id="photo">航空写真</button><button id="here">現在地</button><button id="add" class="main">＋ 登録</button></div>
 <section id="sheet" hidden></section>
-<section id="place" hidden><b>地図を動かして、赤い十字を届け先に合わせてください</b><div class="acts"><button id="pno">やめる</button><button id="pok" class="main">この場所に決定</button></div></section>
+<section id="place" hidden><b>地図を動かして、赤い十字を届け先に合わせてください</b><div class="acts"><button id="pme" style="grid-column:1/-1">今いる場所に合わせる</button><button id="pno">やめる</button><button id="pok" class="main">この場所に決定</button></div></section>
 
 <dialog id="edit"><form id="form" novalidate>
 <h2 id="et">届け先を登録</h2>
@@ -78,13 +81,22 @@ label.f{display:grid;gap:4px;font-weight:600}
 <dialog id="md"><div>
 <h2>メニュー</h2>
 <p id="cnt" style="margin:0"></p>
+<button id="bulk">住所をまとめて登録</button>
 <button id="near">届け先の一覧</button>
 <button id="exp">バックアップを書き出す</button>
 <button id="imp">バックアップを読み込む</button>
 <input id="file" type="file" accept=".json,application/json" hidden>
 <p style="margin:0">メモはこの端末のブラウザにだけ保存されます。機種変更や履歴の削除で消えるため、ときどき書き出してください。書き出したファイルにはお客様の情報が含まれます。</p>
-<p style="margin:0">「住所を地図で探す」を使ったときだけ、入力した文字が国土地理院の住所検索に送られます。</p>
+<p style="margin:0">住所検索とまとめて登録では、入力した住所が国土地理院の住所検索に送られます。まとめて登録では、お客様名・電話・メモは送りません。（第2版）</p>
 <button id="mno" class="main">閉じる</button>
+</div></dialog>
+<dialog id="bd"><div>
+<h2>住所をまとめて登録</h2>
+<label class="f">共通の地域（省略できます）<input id="bpre" autocomplete="off" placeholder="例：兵庫県姫路市"></label>
+<label class="f">1行に1件ずつ貼り付け<textarea id="btxt" rows="8" placeholder="飾磨区○○1-2-3&#10;山田、飾磨区○○1-2-3、犬がいる"></textarea></label>
+<p style="margin:0">住所だけでも登録できます。名前やメモも入れるときは「、」で区切ります。Excelの表をコピーして貼ることもできます。一度に200件までです。</p>
+<div class="acts"><button id="bno">閉じる</button><button id="bgo" class="main">登録する</button></div>
+<div id="blog" role="status"></div>
 </div></dialog>
 <div id="toast" role="status" hidden></div>
 
@@ -118,16 +130,17 @@ const pins=L.layerGroup().addTo(map);
 let me=null,meM=null,cur=null,draft=null,moving=null;
 const danger=p=>!!(p.note||p.tags.some(t=>t!=='置き配OK'));
 const draw=()=>{pins.clearLayers();for(const p of list){
-  const m=L.marker([p.lat,p.lng],{title:p.name||p.addr,icon:L.divIcon({className:'',html:`<div class="pin ${danger(p)?'w':''}"></div>`,iconSize:[30,30],iconAnchor:[15,36]})}).addTo(pins);
+  const m=L.marker([p.lat,p.lng],{title:p.name||p.addr,icon:L.divIcon({className:'',html:`<div class="pin ${danger(p)?'w':''} ${p.est?'e':''}"></div>`,iconSize:[30,30],iconAnchor:[15,36]})}).addTo(pins);
   if(p.name)m.bindTooltip(esc(p.name),{permanent:map.getZoom()>=16,direction:'bottom',className:'lb'});
   m.on('click',()=>show(p.id))}};
 let big=map.getZoom()>=16;map.on('zoomend',()=>{const b=map.getZoom()>=16;if(b!==big){big=b;draw()}});
 
 const close=()=>{$('sheet').hidden=true;cur=null};
-const show=(id,go)=>{const p=list.find(x=>x.id===id);if(!p)return;cur=id;$('res').hidden=true;
+const show=(id,go)=>{const p=list.find(x=>x.id===id);if(!p)return;cur=id;setFollow(false);$('res').hidden=true;
   if(go)map.setView([p.lat,p.lng],Math.max(17,map.getZoom()));
   const tel=p.tel.replace(/[^\d+]/g,'');
   $('sheet').innerHTML=`<h2>${esc(p.name||'名前なし')}</h2><p>${esc(p.addr)}</p>
+  ${p.est?'<p><b>位置は仮です。</b>現地で「位置を直す」を押して合わせてください。</p>':''}
   ${p.tags.length?`<div class="tags">${p.tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:''}
   ${p.note?`<p class="note">${esc(p.note)}</p>`:''}${p.park?`<p><b>駐車・入り方</b>\n${esc(p.park)}</p>`:''}
   <div class="acts"><a class="btn main" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${+p.lat},${+p.lng}&travelmode=driving">ナビを開く</a>
@@ -139,11 +152,12 @@ $('sheet').onclick=e=>{const a=e.target.dataset.a,p=list.find(x=>x.id===cur);if(
   if(a==='move'){close();moving=p.id;map.setView([p.lat,p.lng],18);placing(true)}
   if(a==='del'&&save(list.filter(x=>x!==p))){close();draw();toast('削除しました','元に戻す',()=>{if(save([...list,p]))draw()})}};
 
-const placing=on=>{$('cross').toggleAttribute('hidden',!on);$('place').hidden=!on;$('side').hidden=on};
+const placing=on=>{if(on)setFollow(false);$('cross').toggleAttribute('hidden',!on);$('place').hidden=!on;$('side').hidden=on};
 $('add').onclick=()=>{close();moving=null;lastAddr='';placing(true)};
+$('pme').onclick=()=>me?map.setView(me,18):toast('現在地をまだ取得できていません。少し待ってから押してください');
 $('pno').onclick=()=>{moving=null;lastAddr='';placing(false)};
 $('pok').onclick=()=>{const c=map.getCenter();placing(false);
-  if(moving){const id=moving;moving=null;if(save(list.map(x=>x.id===id?{...x,lat:c.lat,lng:c.lng}:x))){draw();show(id);toast('位置を直しました')}}
+  if(moving){const id=moving;moving=null;if(save(list.map(x=>x.id===id?{...x,lat:c.lat,lng:c.lng,est:false,up:Date.now()}:x))){draw();show(id);toast('位置を直しました')}}
   else openEdit({lat:c.lat,lng:c.lng,name:'',addr:lastAddr,tel:'',tags:[],note:'',park:''})};
 map.on('contextmenu',e=>{if($('place').hidden){close();openEdit({lat:e.latlng.lat,lng:e.latlng.lng,name:'',addr:'',tel:'',tags:[],note:'',park:''})}});
 
@@ -171,26 +185,71 @@ $('q').oninput=find;$('q').onfocus=find;
 $('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$('q').blur();const f=$('res').querySelector('.row');f?.click()}};
 map.on('click',()=>{$('res').hidden=true;$('q').blur();close()});
 let hits=[];
+const kn=k=>{const d='一二三四五六七八九',i=k.indexOf('十');return i<0?d.indexOf(k)+1:(i?d.indexOf(k[0])+1:1)*10+(k[i+1]?d.indexOf(k[i+1])+1:0)};
+const clean=a=>a.normalize('NFKC').replace(/〒?\s*\d{3}-\d{4}(?!-?\d)/,'').trim().replace(/([一二三四五六七八九十]+)丁目/g,(_,k)=>kn(k)+'丁目').replace(/(\d)\s*[-‐‑–—−ーの]\s*(?=\d)/g,'$1-');
+const toNum=a=>{const m=clean(a).match(/^\D*\d+(?:(?:-|丁目|番地の?|番|号)\s*\d*)*/);return(m?m[0]:clean(a)).replace(/\s/g,'')};
+const lookup=async q=>{const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));if(!r.ok)throw 0;
+  const head=q.match(/^\D*/)[0],nums=q.slice(head.length).match(/\d+/g)||[];
+  return(await r.json()).map(h=>{const t=clean(h.properties.title).replace(/\s/g,''),i=head?t.indexOf(head):-1,tn=i<0?[]:t.slice(i+head.length).match(/^\d/)?t.slice(i+head.length).match(/\d+/g):[];
+    let n=0;while(n<nums.length&&tn[n]===nums[n])n++;
+    const[g,l]=h.geometry.coordinates;return{title:h.properties.title,lat:l,lng:g,ok:i>=0&&n===tn.length,n,full:n===nums.length,d:dist({lat:l,lng:g})}})
+    .sort((a,b)=>b.ok-a.ok||b.n-a.n||a.d-b.d)};
 const geo=async q=>{toast('住所を探しています…');
-  try{const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));if(!r.ok)throw 0;
-    hits=(await r.json()).slice(0,8);$('toast').hidden=true;
+  try{hits=(await lookup(toNum(q))).slice(0,8);$('toast').hidden=true;
     if(!hits.length)return toast('住所が見つかりません。番地を短くして試してください');
-    if(hits.length===1)return goHit(0,q);
-    $('res').innerHTML=hits.map((h,i)=>`<button class="row" data-hit="${i}"><b>${esc(h.properties.title)}</b></button>`).join('');$('res').hidden=false}
+    if(hits.length===1)return goHit(0);
+    $('res').innerHTML=hits.map((h,i)=>`<button class="row" data-hit="${i}"><b>${esc(h.title)}</b><small>${me?'現在地':'地図の中心'}から${km(h.d)}</small></button>`).join('');$('res').hidden=false}
   catch{toast('住所検索につながりません。地図を動かして登録できます')}};
-const goHit=i=>{const[g,t]=hits[i].geometry.coordinates;lastAddr=$('q').value.trim();$('q').value='';$('res').hidden=true;map.setView([t,g],18);if(!moving)close();placing(true)};
+const goHit=i=>{const h=hits[i];lastAddr=$('q').value.trim();$('q').value='';$('res').hidden=true;map.setView([h.lat,h.lng],18);if(!moving)close();placing(true)};
 $('res').onclick=e=>{const b=e.target.closest('.row');if(!b)return;
   if(b.dataset.geo)geo($('q').value.trim());else if(b.dataset.hit)goHit(+b.dataset.hit);else{$('q').value='';placing(false);moving=null;show(b.dataset.id,true)}};
 
-$('here').onclick=()=>{if(!navigator.geolocation)return toast('この端末では現在地を使えません');toast('現在地を確認しています…');
-  navigator.geolocation.getCurrentPosition(p=>{me=L.latLng(p.coords.latitude,p.coords.longitude);$('toast').hidden=true;
-    meM?meM.setLatLng(me):meM=L.marker(me,{interactive:false,icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[20,20]})}).addTo(map);map.setView(me,17)},
-    ()=>toast('現在地を取得できません。位置情報の許可と、https のページで開いているかを確認してください'),{enableHighAccuracy:true,timeout:12000})};
+let follow=true,watch=null,first=true,told=false;
+const setFollow=on=>{follow=on;$('here').classList.toggle('on',on&&!!me)};
+const locate=()=>{if(!navigator.geolocation)return toast('この端末では現在地を使えません');
+  if(watch!==null)navigator.geolocation.clearWatch(watch);
+  watch=navigator.geolocation.watchPosition(p=>{me=L.latLng(p.coords.latitude,p.coords.longitude);
+    if(told===1){$('toast').hidden=true;told=false}
+    meM?meM.setLatLng(me):meM=L.marker(me,{interactive:false,icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[20,20]})}).addTo(map);
+    if(follow){map.setView(me,first?17:map.getZoom());first=false}setFollow(follow)},
+    e=>{if(told===2)return;told=2;toast(e.code===1?'位置情報が許可されていません。iPhoneの「設定」→「プライバシーとセキュリティ」→「位置情報サービス」→「Safariのサイト」を「使用中のみ」にしてください':'現在地を取得できません。電波のよい所で「現在地」を押してください')},{enableHighAccuracy:true,timeout:20000,maximumAge:5000})};
+$('here').onclick=()=>{setFollow(true);first=true;if(me)map.setView(me,17);else{told=1;toast('現在地を確認しています…')}locate()};
+map.on('dragstart',()=>setFollow(false));
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null}else if(watch===null)locate()});
 let isAir=false;$('photo').onclick=()=>{isAir=!isAir;map.removeLayer(isAir?base:air);map.addLayer(isAir?air:base);$('photo').textContent=isAir?'地図':'航空写真'};
 
 $('menu').onclick=()=>{$('cnt').textContent=`登録 ${list.length}件`;$('md').showModal()};
 $('mno').onclick=()=>$('md').close();
 $('near').onclick=()=>{$('md').close();if(!list.length)return toast('まだ登録がありません');close();$('res').innerHTML=rows([...list].sort((a,b)=>dist(a)-dist(b)));$('res').hidden=false};
+const parse=line=>{const c=line.split(/[\t,，、]/).map(x=>x.trim()).filter(Boolean),o={name:'',addr:'',tel:'',note:''};
+  const ti=c.findIndex(x=>/^0[\d\-‐−ー() ]{8,}$/.test(x.normalize('NFKC'))&&x.normalize('NFKC').replace(/\D/g,'').length>=10);if(ti>=0)o.tel=c.splice(ti,1)[0].normalize('NFKC');
+  const pi=c.findIndex(x=>/^〒?\d{3}-?\d{4}$/.test(x.normalize('NFKC')));if(pi>=0)c.splice(pi,1);
+  const sc=x=>(/[都道府県市区町村郡]/.test(x)?2:0)+(/\d|丁目|番地/.test(x.normalize('NFKC'))?2:0)+(/^\d+$/.test(x)?-3:0);
+  let ai=0;c.forEach((x,i)=>{if(sc(x)>sc(c[ai]))ai=i});if(!c.length)return o;
+  o.addr=c[ai];const rest=c.filter((x,i)=>i!==ai);if(ai>0)o.name=rest.shift();o.note=rest.join('、');return o};
+const join=(pre,a)=>{if(!pre||/^(東京都|北海道|(京都|大阪)府|.{2,3}県)/.test(a))return a;for(let i=0;i<pre.length;i++)if(a.startsWith(pre.slice(i)))return pre.slice(0,i)+a;return pre+a};
+let run=0;
+$('bulk').onclick=()=>{$('md').close();try{$('bpre').value=localStorage.getItem(KEY+'.pre')||''}catch{}$('blog').textContent='';$('bd').showModal()};
+$('bno').onclick=()=>$('bd').close();
+$('bd').addEventListener('close',()=>{run++;$('bgo').disabled=false});
+$('bgo').onclick=async()=>{const all=$('btxt').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),log=$('blog'),my=++run;
+  if(!all.length){log.textContent='住所を入れてください';return}
+  const pre=$('bpre').value.trim();try{localStorage.setItem(KEY+'.pre',pre)}catch{}
+  $('bgo').disabled=true;log.innerHTML='<b></b>';const top=log.firstChild,left=[],pts=[];let ok=0,dup=0,net=false,i=0;
+  const say=(a,b)=>{const d=document.createElement('div');d.textContent=a+' … '+b;log.append(d)};
+  for(;i<Math.min(all.length,200);i++){const line=all[i];top.textContent=`${i+1} / ${all.length}件目を確認中`;
+    const o=parse(line),addr=join(pre,clean(o.addr));
+    if(list.some(p=>clean(p.addr)===addr&&p.name===o.name)){dup++;say(line,'登録済み');continue}
+    let h;try{h=(await lookup(toNum(addr)))[0]}catch{net=true;break}
+    if(my!==run)return;
+    if(!h||!h.ok){left.push(line);say(line,'見つかりません')}
+    else{const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),name:o.name,addr,tel:o.tel,note:o.note,park:'',tags:[],lat:h.lat,lng:h.lng,est:true,up:Date.now()};
+      if(!save([...list,p])){net=true;break}
+      ok++;pts.push([p.lat,p.lng]);say(line,h.full?h.title:h.title+'（番地までは特定できず）')}
+    await new Promise(f=>setTimeout(f,300));if(my!==run){draw();return}}
+  $('btxt').value=[...left,...all.slice(i)].join('\n');draw();if(pts.length){setFollow(false);map.fitBounds(pts,{maxZoom:17,padding:[50,90]})}
+  top.textContent=`${ok}件を登録しました。`+(dup?`登録済み${dup}件。`:'')+(left.length?`見つからなかった${left.length}件は上の欄に残しました。住所を直してもう一度押してください。`:'')+(net?'途中で止まりました。残りは上の欄にあります。通信状態を確認してください。':all.length>200?'続きは上の欄に残っています。':'');
+  $('bgo').disabled=false};
 $('exp').onclick=async()=>{const d=new Date(),n=`haitatsu-memo-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.json`,f=new File([JSON.stringify(list)],n,{type:'application/json'});
   if(/iPhone|iPad|Android/.test(navigator.userAgent)&&navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000)};
@@ -198,11 +257,11 @@ $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('md').close();
   try{const a=JSON.parse(await f.text());if(!Array.isArray(a))throw 0;const m=new Map(list.map(p=>[p.id,p]));let n=0;
     for(const r of a){if(!r||!r.id||!Number.isFinite(r.lat)||!Number.isFinite(r.lng))continue;
-      const p={id:String(r.id),lat:r.lat,lng:r.lng,up:+r.up||0,tags:Array.isArray(r.tags)?r.tags.map(String):[]};for(const k of['name','addr','tel','note','park'])p[k]=String(r[k]??'');
+      const p={id:String(r.id),lat:r.lat,lng:r.lng,est:!!r.est,up:+r.up||0,tags:Array.isArray(r.tags)?r.tags.map(String):[]};for(const k of['name','addr','tel','note','park'])p[k]=String(r[k]??'');
       if(!m.has(p.id)||m.get(p.id).up<p.up){m.set(p.id,p);n++}}
     if(save([...m.values()])){draw();toast(`${n}件を読み込みました`)}}catch{toast('このファイルは読み込めません')}};
 
-draw();
+draw();locate();
 if(loadBad)toast('保存データを読み取れませんでした');else if(!list.length)toast('「＋ 登録」か地図の長押しで、最初の届け先を登録できます');
 }
 }
